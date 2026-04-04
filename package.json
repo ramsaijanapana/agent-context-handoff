@@ -1,0 +1,36 @@
+{
+  "name": "agent-context-handoff",
+  "version": "0.1.0",
+  "description": "Reusable cross-agent handoff workflow installer for git repositories.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ramsaijanapana/agent-context-handoff.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ramsaijanapana/agent-context-handoff/issues"
+  },
+  "homepage": "https://github.com/ramsaijanapana/agent-context-handoff#readme",
+  "bin": {
+    "install-context-handoff": "./scripts/install_context_handoff.mjs"
+  },
+  "scripts": {
+    "install:repo": "node scripts/install_context_handoff.mjs"
+  },
+  "files": [
+    "README.md",
+    "SKILL.md",
+    "agents",
+    "assets",
+    "scripts"
+  ],
+  "keywords": [
+    "codex",
+    "agent",
+    "handoff",
+    "context",
+    "workflow",
+    "git"
+  ]
+}

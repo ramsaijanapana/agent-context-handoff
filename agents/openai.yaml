@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Context Handoff"
+  short_description: "Install and enforce compact repo handoffs"
+  default_prompt: "Use $agent-context-handoff to install or maintain the compact agent handoff workflow in this repository."
