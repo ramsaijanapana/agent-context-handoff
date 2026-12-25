@@ -157,16 +157,16 @@ function mergePrepareScript(existing) {
 }
 
 function mergeTextEntries(filePath, entries) {
-  const existing = fs.existsSync(filePath)
-    ? fs.readFileSync(filePath, "utf8").split(/\r?\n/)
-    : [];
-  const merged = new Set(existing.filter(Boolean));
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  const present = new Set(existing.split(/\r?\n/));
+  const missing = entries.filter((entry) => !present.has(entry));
 
-  for (const entry of entries) {
-    merged.add(entry);
+  if (missing.length === 0) {
+    return;
   }
 
-  fs.writeFileSync(filePath, `${[...merged].join("\n")}\n`, "utf8");
+  const prefix = existing.length === 0 || existing.endsWith("\n") ? existing : `${existing}\n`;
+  fs.writeFileSync(filePath, `${prefix}${missing.join("\n")}\n`, "utf8");
 }
 
 function copyFile(sourcePath, targetPath) {

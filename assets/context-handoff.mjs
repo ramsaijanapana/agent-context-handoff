@@ -274,8 +274,8 @@ function writeState(state) {
 function buildNextState(previousState, parsedArgs, options) {
   const workingTreeFiles = getWorkingTreeFiles();
   const stagedFiles = getStagedFiles();
-  const branch = getGitOutput("git branch --show-current");
-  const head = getGitOutput("git rev-parse --short HEAD");
+  const branch = getGitOutput("git branch --show-current").trim();
+  const head = getGitOutput("git rev-parse --short HEAD").trim();
   const updatedAt = new Date().toISOString();
 
   const focus = getSingle(parsedArgs, "focus") ?? previousState.currentFocus ?? inferFocus(workingTreeFiles);
@@ -340,10 +340,12 @@ function readState() {
     return {};
   }
 
+  const raw = fs.readFileSync(STATE_PATH, "utf8");
   try {
-    return JSON.parse(fs.readFileSync(STATE_PATH, "utf8"));
+    return JSON.parse(raw);
   } catch {
-    return {};
+    console.error(`Could not parse ${STATE_PATH}. Fix or restore the file before updating handoff context.`);
+    process.exit(1);
   }
 }
 
@@ -457,7 +459,7 @@ function getGitOutput(command) {
       cwd: REPO_ROOT,
       stdio: ["ignore", "pipe", "ignore"],
       encoding: "utf8",
-    }).trim();
+    });
   } catch {
     return "";
   }
