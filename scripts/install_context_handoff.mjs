@@ -132,6 +132,25 @@ function updateReadme() {
 }
 
 function initializeContext() {
+  const statePath = path.join(targetRoot, ".agent-context", "state.json");
+
+  if (fs.existsSync(statePath)) {
+    let existing;
+    try {
+      existing = JSON.parse(fs.readFileSync(statePath, "utf8"));
+    } catch {
+      console.error(
+        `Existing ${statePath} could not be parsed; leaving it unchanged so handoff history is not overwritten.`,
+      );
+      return;
+    }
+
+    if (existing && typeof existing === "object" && existing.updatedAt) {
+      console.log("Existing handoff state preserved.");
+      return;
+    }
+  }
+
   runLocalCommand(
     'node scripts/context-handoff.mjs update --focus "Agent context workflow bootstrap" --summary "Initialized the reusable agent context workflow in this repository." --next "Use context:update after each meaningful change." --decision "AGENTS.md plus AGENT_HANDOFF.md govern agent handoffs in this repo."',
   );
