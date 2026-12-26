@@ -5,13 +5,12 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 
 const repoRoot = findRepoRoot(process.cwd());
-const gitDir = path.join(repoRoot, ".git");
+const hooksDir = resolveHooksDir(repoRoot);
 
-if (!fs.existsSync(gitDir) || !fs.statSync(gitDir).isDirectory()) {
+if (!hooksDir) {
   process.exit(0);
 }
 
-const hooksDir = path.join(gitDir, "hooks");
 fs.mkdirSync(hooksDir, { recursive: true });
 
 const hookBody = [
@@ -35,6 +34,38 @@ try {
 }
 
 console.log(`Installed context pre-commit hook at ${preCommitPath}`);
+
+function resolveHooksDir(repoRoot) {
+  const gitDir = path.join(repoRoot, ".git");
+
+  if (!fs.existsSync(gitDir)) {
+    return null;
+  }
+
+  const gitStat = fs.statSync(gitDir);
+  if (gitStat.isDirectory()) {
+    return path.join(gitDir, "hooks");
+  }
+
+  // Linked worktrees and submodules store a gitfile; hooks live in the common git dir.
+  if (gitStat.isFile()) {
+    try {
+      const commonDir = execSync("git rev-parse --git-common-dir", {
+        cwd: repoRoot,
+        stdio: ["ignore", "pipe", "ignore"],
+        encoding: "utf8",
+      }).trim();
+      const resolvedCommonDir = path.isAbsolute(commonDir)
+        ? commonDir
+        : path.join(repoRoot, commonDir);
+      return path.join(resolvedCommonDir, "hooks");
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
 
 function findRepoRoot(startDir) {
   try {

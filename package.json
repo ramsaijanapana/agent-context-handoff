@@ -16,14 +16,16 @@
     "install-context-handoff": "./scripts/install_context_handoff.mjs"
   },
   "scripts": {
-    "install:repo": "node scripts/install_context_handoff.mjs"
+    "install:repo": "node scripts/install_context_handoff.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "files": [
     "README.md",
     "SKILL.md",
     "agents",
     "assets",
-    "scripts"
+    "scripts",
+    "test"
   ],
   "keywords": [
     "codex",
