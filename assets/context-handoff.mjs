@@ -147,7 +147,8 @@ function runCheck(parsedArgs) {
   }
 
   const requiredFiles = ["AGENT_HANDOFF.md", ".agent-context/state.json"];
-  const availableFiles = stagedOnly ? getStagedFiles() : getWorkingTreeFiles();
+  // Deleted context files must not satisfy the check; they have to be present in the commit.
+  const availableFiles = stagedOnly ? getStagedFiles({ includeDeleted: false }) : getWorkingTreeFiles();
   const missing = requiredFiles.filter((file) => !availableFiles.includes(file));
 
   if (missing.length > 0) {
@@ -370,8 +371,14 @@ function getWorkingTreeFiles() {
   return [...files].filter((file) => !isIgnoredContextFile(file));
 }
 
-function getStagedFiles() {
-  return getGitOutput("git diff --cached --name-only --diff-filter=ACMR")
+function getStagedFiles(options = {}) {
+  const includeDeleted = options.includeDeleted !== false;
+  // ACMR omits deletions and typechanges, so a staged `git rm` could commit with no handoff refresh.
+  const command = includeDeleted
+    ? "git diff --cached --name-only"
+    : "git diff --cached --name-only --diff-filter=ACMR";
+
+  return getGitOutput(command)
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
