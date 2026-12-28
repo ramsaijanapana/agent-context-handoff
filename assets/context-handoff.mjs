@@ -14,6 +14,7 @@ const MAX_RECENT_CHECKPOINTS = 8;
 const MAX_RENDERED_RECENT = 5;
 const MAX_RENDERED_FILES = 20;
 const MAX_HISTORY_LINES = 200;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 const args = parseArgs(process.argv.slice(2));
 const command = args._[0] ?? "status";
@@ -139,7 +140,18 @@ function runStatus() {
 
 function runCheck(parsedArgs) {
   const stagedOnly = parsedArgs.staged === true || parsedArgs["staged-only"] === true;
-  const filesToCheck = stagedOnly ? getStagedFiles() : getWorkingTreeFiles();
+  let filesToCheck;
+  let availableFiles;
+
+  try {
+    filesToCheck = stagedOnly ? getStagedFiles({ strict: true }) : getWorkingTreeFiles({ strict: true });
+    availableFiles = stagedOnly ? getStagedFiles({ strict: true }) : getWorkingTreeFiles({ strict: true });
+  } catch (error) {
+    console.error("Unable to read git state for the handoff check.");
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+
   const relevantFiles = filesToCheck.filter(isRelevantWorkFile);
 
   if (relevantFiles.length === 0) {
@@ -147,7 +159,6 @@ function runCheck(parsedArgs) {
   }
 
   const requiredFiles = ["AGENT_HANDOFF.md", ".agent-context/state.json"];
-  const availableFiles = stagedOnly ? getStagedFiles() : getWorkingTreeFiles();
   const missing = requiredFiles.filter((file) => !availableFiles.includes(file));
 
   if (missing.length > 0) {
@@ -351,8 +362,8 @@ function ensureContextDir() {
   fs.mkdirSync(CONTEXT_DIR, { recursive: true });
 }
 
-function getWorkingTreeFiles() {
-  const lines = getGitOutput("git status --short --untracked-files=all")
+function getWorkingTreeFiles(options = {}) {
+  const lines = getGitOutput("git status --short --untracked-files=all", options)
     .split(/\r?\n/)
     .filter(Boolean);
 
@@ -370,8 +381,8 @@ function getWorkingTreeFiles() {
   return [...files].filter((file) => !isIgnoredContextFile(file));
 }
 
-function getStagedFiles() {
-  return getGitOutput("git diff --cached --name-only --diff-filter=ACMR")
+function getStagedFiles(options = {}) {
+  return getGitOutput("git diff --cached --name-only --diff-filter=ACMR", options)
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
@@ -451,14 +462,18 @@ function isIgnoredContextFile(file) {
   return file === "AGENT_HANDOFF.md" || file.startsWith(".agent-context/");
 }
 
-function getGitOutput(command) {
+function getGitOutput(command, options = {}) {
   try {
     return execSync(command, {
       cwd: REPO_ROOT,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", options.strict ? "pipe" : "ignore"],
       encoding: "utf8",
+      maxBuffer: GIT_MAX_BUFFER,
     }).trim();
-  } catch {
+  } catch (error) {
+    if (options.strict) {
+      throw error;
+    }
     return "";
   }
 }
@@ -469,6 +484,7 @@ function findRepoRoot(startDir) {
       cwd: startDir,
       stdio: ["ignore", "pipe", "ignore"],
       encoding: "utf8",
+      maxBuffer: GIT_MAX_BUFFER,
     }).trim();
   } catch {
     return startDir;
