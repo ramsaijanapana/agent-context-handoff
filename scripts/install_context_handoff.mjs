@@ -15,6 +15,9 @@ const force = args.force === true;
 const skipPackage = args["skip-package"] === true;
 const skipReadme = args["skip-readme"] === true;
 const noInit = args["no-init"] === true;
+const DEFAULT_HOOK_INSTALLER = "scripts/install-git-hooks.mjs";
+const FALLBACK_HOOK_INSTALLER = "scripts/install-agent-context-hooks.mjs";
+let hookInstallerRel = DEFAULT_HOOK_INSTALLER;
 
 bootstrap();
 
@@ -32,7 +35,7 @@ function bootstrap() {
     updateReadme();
   }
 
-  runLocalCommand("node scripts/install-git-hooks.mjs");
+  runLocalCommand(`node ${hookInstallerRel}`);
 
   if (!noInit) {
     initializeContext();
@@ -47,14 +50,16 @@ function copyWorkflowScripts() {
   ensureDirectory(targetScriptsDir);
   ensureDirectory(targetContextDir);
 
-  copyFile(
-    path.join(ASSET_DIR, "context-handoff.mjs"),
-    path.join(targetScriptsDir, "context-handoff.mjs"),
-  );
-  copyFile(
-    path.join(ASSET_DIR, "install-git-hooks.mjs"),
-    path.join(targetScriptsDir, "install-git-hooks.mjs"),
-  );
+  const contextScriptPath = path.join(targetScriptsDir, "context-handoff.mjs");
+  if (!force && fs.existsSync(contextScriptPath) && !isToolkitContextScript(contextScriptPath)) {
+    console.error(
+      `Refusing to install: ${contextScriptPath} already exists and is not the context handoff script.`,
+    );
+    process.exit(1);
+  }
+
+  copyFile(path.join(ASSET_DIR, "context-handoff.mjs"), contextScriptPath);
+  hookInstallerRel = installHookInstallerScript(targetScriptsDir);
   copyFile(
     path.join(ASSET_DIR, "SUBAGENT_TASK_TEMPLATE.md"),
     path.join(targetContextDir, "subagent-task-template.md"),
@@ -104,7 +109,7 @@ function updatePackageJson() {
   const packageJson = JSON.parse(fs.readFileSync(targetPath, "utf8"));
   packageJson.scripts ||= {};
 
-  packageJson.scripts.prepare = mergePrepareScript(packageJson.scripts.prepare);
+  packageJson.scripts.prepare = mergePrepareScript(packageJson.scripts.prepare, hookInstallerRel);
   packageJson.scripts["context:update"] ||= "node scripts/context-handoff.mjs update";
   packageJson.scripts["context:compact"] ||= "node scripts/context-handoff.mjs compact";
   packageJson.scripts["context:status"] ||= "node scripts/context-handoff.mjs status";
@@ -132,6 +137,12 @@ function updateReadme() {
 }
 
 function initializeContext() {
+  const handoffPath = path.join(targetRoot, "AGENT_HANDOFF.md");
+  if (fs.existsSync(handoffPath)) {
+    console.log(`Existing ${handoffPath} preserved.`);
+    return;
+  }
+
   runLocalCommand(
     'node scripts/context-handoff.mjs update --focus "Agent context workflow bootstrap" --summary "Initialized the reusable agent context workflow in this repository." --next "Use context:update after each meaningful change." --decision "AGENTS.md plus AGENT_HANDOFF.md govern agent handoffs in this repo."',
   );
@@ -144,16 +155,41 @@ function runLocalCommand(command) {
   });
 }
 
-function mergePrepareScript(existing) {
+function mergePrepareScript(existing, installerRel) {
+  const command = `node ${installerRel}`;
+
   if (typeof existing !== "string" || !existing.trim()) {
-    return "node scripts/install-git-hooks.mjs";
+    return command;
   }
 
-  if (existing.includes("install-git-hooks.mjs")) {
+  if (existing.includes(installerRel) || existing.includes(path.basename(installerRel))) {
     return existing;
   }
 
-  return `${existing} && node scripts/install-git-hooks.mjs`;
+  return `${existing} && ${command}`;
+}
+
+function installHookInstallerScript(targetScriptsDir) {
+  const defaultPath = path.join(targetScriptsDir, "install-git-hooks.mjs");
+  const fallbackPath = path.join(targetScriptsDir, "install-agent-context-hooks.mjs");
+  const assetPath = path.join(ASSET_DIR, "install-git-hooks.mjs");
+
+  if (force || !fs.existsSync(defaultPath) || isToolkitHookInstaller(defaultPath)) {
+    copyFile(assetPath, defaultPath);
+    return DEFAULT_HOOK_INSTALLER;
+  }
+
+  copyFile(assetPath, fallbackPath);
+  return FALLBACK_HOOK_INSTALLER;
+}
+
+function isToolkitContextScript(filePath) {
+  const text = fs.readFileSync(filePath, "utf8");
+  return text.includes('path.join(REPO_ROOT, "AGENT_HANDOFF.md")') && text.includes("function runCheck");
+}
+
+function isToolkitHookInstaller(filePath) {
+  return fs.readFileSync(filePath, "utf8").includes("scripts/context-handoff.mjs check --staged");
 }
 
 function mergeTextEntries(filePath, entries) {

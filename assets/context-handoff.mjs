@@ -41,7 +41,7 @@ switch (command) {
 
 function runUpdate(parsedArgs) {
   ensureContextDir();
-  const state = buildNextState(readState(), parsedArgs, { appendCheckpoint: true });
+  const state = buildNextState(loadWritableState(), parsedArgs, { appendCheckpoint: true });
   writeState(state);
 
   console.log(`Updated handoff context at ${SUMMARY_PATH}`);
@@ -71,10 +71,10 @@ function runWatch() {
   ensureContextDir();
 
   if (!readState().updatedAt) {
-    const initialState = buildNextState(readState(), {}, { appendCheckpoint: false });
+    const initialState = buildNextState(loadWritableState(), {}, { appendCheckpoint: false });
     writeState(initialState);
   } else {
-    writeState(buildNextState(readState(), {}, { appendCheckpoint: false }));
+    writeState(buildNextState(loadWritableState(), {}, { appendCheckpoint: false }));
   }
 
   const roots = getWatchRoots();
@@ -345,6 +345,44 @@ function readState() {
   } catch {
     return {};
   }
+}
+
+function loadWritableState() {
+  const state = readState();
+  if (state.updatedAt || !fs.existsSync(SUMMARY_PATH)) {
+    return state;
+  }
+
+  const existing = fs.readFileSync(SUMMARY_PATH, "utf8").trim();
+  if (!existing) {
+    return state;
+  }
+
+  const alreadyPreserved = (state.recentCheckpoints ?? []).some((checkpoint) =>
+    (checkpoint.summary ?? []).includes(existing),
+  );
+  if (alreadyPreserved) {
+    return state;
+  }
+
+  return {
+    ...state,
+    latestSummary: state.latestSummary?.length ? state.latestSummary : [existing],
+    recentCheckpoints: [
+      {
+        updatedAt: new Date().toISOString(),
+        actor: "agent",
+        focus: "Preserved existing AGENT_HANDOFF.md",
+        summary: [existing],
+        nextSteps: [],
+        risks: [],
+        decisions: [],
+        verification: [],
+        changedFiles: [],
+      },
+      ...(state.recentCheckpoints ?? []),
+    ],
+  };
 }
 
 function ensureContextDir() {
