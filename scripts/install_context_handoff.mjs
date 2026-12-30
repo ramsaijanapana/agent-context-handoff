@@ -10,16 +10,22 @@ const SKILL_ROOT = path.resolve(SCRIPT_DIR, "..");
 const ASSET_DIR = path.join(SKILL_ROOT, "assets");
 
 const args = parseArgs(process.argv.slice(2));
-const targetRoot = path.resolve(getSingle(args, "target") ?? process.cwd());
+const requestedRoot = path.resolve(getSingle(args, "target") ?? process.cwd());
 const force = args.force === true;
 const skipPackage = args["skip-package"] === true;
 const skipReadme = args["skip-readme"] === true;
 const noInit = args["no-init"] === true;
 
+ensureDirectory(requestedRoot);
+const targetRoot = resolveInstallRoot(requestedRoot);
+
 bootstrap();
 
 function bootstrap() {
-  ensureDirectory(targetRoot);
+  if (targetRoot !== requestedRoot) {
+    console.log(`Installing at git repository root ${targetRoot} (requested ${requestedRoot}).`);
+  }
+
   copyWorkflowScripts();
   writeAgentsFile();
   updateGitIgnore();
@@ -180,6 +186,22 @@ function copyFile(sourcePath, targetPath) {
 
 function ensureDirectory(directoryPath) {
   fs.mkdirSync(directoryPath, { recursive: true });
+}
+
+function resolveInstallRoot(startDir) {
+  // The hook installer and context writer already operate on the git toplevel.
+  // Installing into a subdirectory splits those files and leaves pre-commit
+  // pointing at a missing scripts/context-handoff.mjs, which blocks every commit.
+  try {
+    const gitRoot = execSync("git rev-parse --show-toplevel", {
+      cwd: startDir,
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8",
+    }).trim();
+    return gitRoot ? path.resolve(gitRoot) : startDir;
+  } catch {
+    return startDir;
+  }
 }
 
 function getSingle(parsedArgs, key) {
