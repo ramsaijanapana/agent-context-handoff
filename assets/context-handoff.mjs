@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 
 const REPO_ROOT = findRepoRoot(process.cwd());
 const CONTEXT_DIR = path.join(REPO_ROOT, ".agent-context");
@@ -157,7 +157,54 @@ function runCheck(parsedArgs) {
     process.exit(1);
   }
 
+  if (stagedOnly) {
+    assertStagedContextIsFresh(relevantFiles);
+  }
+
   process.exit(0);
+}
+
+function assertStagedContextIsFresh(relevantFiles) {
+  const unstagedContext = getGitLines([
+    "diff",
+    "--name-only",
+    "--",
+    "AGENT_HANDOFF.md",
+    ".agent-context/state.json",
+  ]);
+
+  if (unstagedContext.length > 0) {
+    console.error("Agent handoff context is stale.");
+    console.error("Refresh the handoff, then stage AGENT_HANDOFF.md and .agent-context/state.json.");
+    console.error(`Unstaged context files: ${unstagedContext.join(", ")}`);
+    process.exit(1);
+  }
+
+  const stagedState = readStagedState();
+  const recordedHashes = stagedState?.workingTree?.fileHashes;
+
+  if (!recordedHashes || typeof recordedHashes !== "object" || Array.isArray(recordedHashes)) {
+    console.error("Agent handoff context is stale.");
+    console.error("Run `npm run context:update -- --summary \"...\" --next \"...\"` and include the generated files.");
+    console.error("Staged state.json is missing working-tree file hashes from the latest context update.");
+    process.exit(1);
+  }
+
+  const staleFiles = [];
+
+  for (const file of relevantFiles) {
+    const stagedHash = getStagedBlobHash(file);
+    if (!stagedHash || recordedHashes[file] !== stagedHash) {
+      staleFiles.push(file);
+    }
+  }
+
+  if (staleFiles.length > 0) {
+    console.error("Agent handoff context is stale.");
+    console.error("Run `npm run context:update -- --summary \"...\" --next \"...\"` and include the generated files.");
+    console.error(`Staged files changed after the last context update: ${staleFiles.join(", ")}`);
+    process.exit(1);
+  }
 }
 
 function renderSummary(state) {
@@ -325,6 +372,7 @@ function buildNextState(previousState, parsedArgs, options) {
     workingTree: {
       changedFiles: workingTreeFiles,
       stagedFiles,
+      fileHashes: collectWorkingTreeFileHashes(),
     },
     recentCheckpoints,
   };
@@ -449,6 +497,118 @@ function isRelevantWorkFile(file) {
 
 function isIgnoredContextFile(file) {
   return file === "AGENT_HANDOFF.md" || file.startsWith(".agent-context/");
+}
+
+function collectWorkingTreeFileHashes() {
+  const hashes = {};
+
+  for (const file of listWorkingTreeFilesAccurate()) {
+    if (!isRelevantWorkFile(file)) {
+      continue;
+    }
+
+    const absolutePath = path.join(REPO_ROOT, file);
+    if (!fs.existsSync(absolutePath) || !fs.statSync(absolutePath).isFile()) {
+      continue;
+    }
+
+    const hash = getWorkingTreeBlobHash(file);
+    if (hash) {
+      hashes[file] = hash;
+    }
+  }
+
+  return hashes;
+}
+
+function listWorkingTreeFilesAccurate() {
+  let raw = "";
+
+  try {
+    raw = execFileSync("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8",
+    });
+  } catch {
+    return [];
+  }
+
+  const entries = raw.split("\0");
+  const files = [];
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (!entry) {
+      continue;
+    }
+
+    const status = entry.slice(0, 2);
+    const filePath = normalizeGitPath(entry.slice(3));
+    if (filePath) {
+      files.push(filePath);
+    }
+
+    if (status.includes("R") || status.includes("C")) {
+      index += 1;
+    }
+  }
+
+  return files;
+}
+
+function getWorkingTreeBlobHash(filePath) {
+  try {
+    return execFileSync("git", ["hash-object", "--path", filePath, filePath], {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function getStagedBlobHash(filePath) {
+  try {
+    return execFileSync("git", ["rev-parse", `:${filePath}`], {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function readStagedState() {
+  try {
+    const raw = execFileSync("git", ["show", ":.agent-context/state.json"], {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8",
+    });
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function getGitLines(args) {
+  try {
+    return execFileSync("git", args, {
+      cwd: REPO_ROOT,
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8",
+    })
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map(normalizeGitPath)
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
 }
 
 function getGitOutput(command) {
